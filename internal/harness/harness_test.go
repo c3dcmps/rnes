@@ -62,3 +62,36 @@ func TestModelServerCapabilityMatchesTheConstructedHarness(t *testing.T) {
 		}
 	}
 }
+
+// TestCloudOptionOverridesNeedsModelServer verifies that Options.Cloud makes
+// every harness skip the local llama-server, on the host and in the sandbox.
+func TestCloudOptionOverridesNeedsModelServer(t *testing.T) {
+	for _, name := range Names() {
+		// Sandbox: the profile's needsModelServer is overridden.
+		h, err := New(name, Options{Sandbox: true, Cloud: true})
+		if err != nil {
+			t.Fatalf("New(%q, sandbox+cloud): %v", name, err)
+		}
+		if NeedsModelServer(h) {
+			t.Errorf("%s sandbox+cloud: NeedsModelServer = true, want false", name)
+		}
+	}
+	// Host opencode and vibe: the struct carries the cloud flag.
+	for _, name := range []string{"opencode", "vibe"} {
+		h, err := New(name, Options{Cloud: true})
+		if err != nil {
+			t.Fatalf("New(%q, cloud): %v", name, err)
+		}
+		if NeedsModelServer(h) {
+			t.Errorf("%s host+cloud: NeedsModelServer = true, want false", name)
+		}
+		// Without Cloud, host harnesses still need the model server.
+		h2, err := New(name, Options{})
+		if err != nil {
+			t.Fatalf("New(%q): %v", name, err)
+		}
+		if !NeedsModelServer(h2) {
+			t.Errorf("%s host: NeedsModelServer = false, want true", name)
+		}
+	}
+}
