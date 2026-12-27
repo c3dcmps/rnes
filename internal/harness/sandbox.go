@@ -264,7 +264,7 @@ func newSandboxWithProfile(opts Options, profile sandboxProfile) *Sandbox {
 	if name == "" {
 		name = images.Default
 	}
-	if opts.Cloud {
+	if opts.NoLlama {
 		profile.needsModelServer = false
 	}
 	return &Sandbox{
@@ -458,7 +458,7 @@ func layerBuildArgs(tag, baseTag string) []string {
 // Configure writes the session-local config of a harness that uses one, with
 // the provider pointed at baseURL as seen from inside a container, to a
 // private temp file. For harnesses that don't use a generated config file,
-// Configure is a no-op. In cloud mode (baseURL empty) the generated config
+// Configure is a no-op. With -no-llama (baseURL empty) the generated config
 // carries no llama-server provider: the harness uses its own cloud backend.
 func (s *Sandbox) Configure(providerKey, baseURL string, modelIDs []string) error {
 	if !s.profile.usesGeneratedConfig {

@@ -25,9 +25,9 @@ const (
 type Vibe struct {
 	configPath string
 	args       []string
-	// cloud skips the local llama-server: the session uses Vibe's own cloud
+	// noLlama skips the local llama-server: the session uses Vibe's own cloud
 	// providers (Mistral) as configured by the user.
-	cloud bool
+	noLlama bool
 }
 
 func newVibe(opts Options) (Harness, error) {
@@ -42,14 +42,14 @@ func newVibe(opts Options) (Harness, error) {
 	if vibeHome == "" {
 		vibeHome = filepath.Join(home, ".vibe")
 	}
-	return Vibe{configPath: filepath.Join(vibeHome, "config.toml"), args: opts.Args, cloud: opts.Cloud}, nil
+	return Vibe{configPath: filepath.Join(vibeHome, "config.toml"), args: opts.Args, noLlama: opts.NoLlama}, nil
 }
 
 // NeedsModelServer reports whether this host session uses a local
-// llama-server. In cloud mode it does not: Vibe runs against its own cloud
+// llama-server. With -no-llama it does not: Vibe runs against its own cloud
 // providers.
 func (v Vibe) NeedsModelServer() bool {
-	return !v.cloud
+	return !v.noLlama
 }
 
 // vibeProfile is the sandbox side of the harness. Unlike opencode's, its
@@ -122,12 +122,12 @@ func (v Vibe) Run(dir, providerKey, modelID string) error {
 	// session's model without touching the file. Without it the session would
 	// start on Vibe's own default, a cloud model, while rnes serves a local
 	// one. providerKey is only used by the sandbox, which writes it into its
-	// session-local config. In cloud mode no local model is served, so
+	// session-local config. With -no-llama no local model is served, so
 	// VIBE_ACTIVE_MODEL is left unset and Vibe starts on its own default.
 	cmd := exec.Command("vibe", v.args...)
 	cmd.Dir = dir
 	env := os.Environ()
-	if !v.cloud {
+	if !v.noLlama {
 		env = withEnv(env, "VIBE_ACTIVE_MODEL", modelID)
 	}
 	cmd.Env = env

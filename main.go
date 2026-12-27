@@ -42,9 +42,9 @@ type cliConfig struct {
 	// -sandbox-update to scope a rebuild to one harness instead of all of them).
 	harnessSet bool
 	sandbox    bool
-	// cloud skips the local llama-server entirely: the harness runs against
+	// noLlama skips the local llama-server entirely: the harness runs against
 	// its own cloud/subscription backend (OpenRouter, Mistral, Google).
-	cloud bool
+	noLlama bool
 	// worktree, when set, is the name of the linked git worktree to create (or
 	// reuse) under <repository>/.worktree and run the session in. worktreeSet
 	// reports whether -worktree was passed, so an explicit empty name is an
@@ -127,8 +127,8 @@ func (c cliConfig) validate() error {
 	if !c.sandbox && (c.image != "" || c.build || c.allowPublic || c.allowPrivate || c.noInspect || c.noKeychain || len(c.skills) > 0 || len(c.skillsDirs) > 0) {
 		return fmt.Errorf("-image, -build, -allow-public, -allow-private, -no-inspect, -no-keychain, -skill and -skills-dir require -sandbox")
 	}
-	if c.cloud && !c.sandbox && (c.hostSet || c.portSet) {
-		return fmt.Errorf("-host and -port cannot be used with -cloud (no llama-server is started)")
+	if c.noLlama && !c.sandbox && (c.hostSet || c.portSet) {
+		return fmt.Errorf("-host and -port cannot be used with -no-llama (no llama-server is started)")
 	}
 	if c.githubToken != "" {
 		if err := proxy.ValidateToken(c.githubToken); err != nil {
@@ -161,8 +161,8 @@ func (c cliConfig) validate() error {
 // provider at all, so RNES_OPENROUTER_API_KEY and RNES_MISTRAL_API_KEY are
 // dropped with a note (see newSession) even when they would otherwise be
 // rejected as unusable or at odds with -no-inspect. This is a property of
-// the harness, not of -cloud: agy uses Google OAuth and has no OpenRouter or
-// Mistral provider, with or without -cloud.
+// the harness, not of -no-llama: agy uses Google OAuth and has no OpenRouter
+// or Mistral provider, with or without -no-llama.
 func (c cliConfig) ignoresCloudKeys() bool {
 	if !c.sandbox {
 		return false
@@ -172,16 +172,24 @@ func (c cliConfig) ignoresCloudKeys() bool {
 
 // usesOpenRouter reports whether the selected harness has an OpenRouter
 // provider for the proxy to inject RNES_OPENROUTER_API_KEY into. Only opencode
-// ships one; agy and vibe have none, so the key is dropped with a note (see
+// ships one (pre-existing support, see the README's "OpenRouter models"
+// section); agy and vibe have none, so the key is dropped with a note (see
 // newSession) rather than validated and carried into the sandbox unused.
 func (c cliConfig) usesOpenRouter() bool {
 	return c.harness == "opencode"
 }
 
 // usesMistral reports whether the selected harness has a Mistral provider for
-// the proxy to inject RNES_MISTRAL_API_KEY into. opencode and vibe ship one;
-// agy has none (it uses Google OAuth), so the key is dropped with a note (see
-// newSession) rather than validated and carried into the sandbox unused.
+// the proxy to inject RNES_MISTRAL_API_KEY into.
+//
+// opencode has one: this is pre-existing support, not something -no-llama
+// adds — the sandbox profile sets mistralEnv: "MISTRAL_API_KEY" and the
+// README's "Mistral models" section documents using Mistral models in
+// opencode alongside the local llama-server (the user's opencode auth.json
+// even stores a .mistral.key). vibe has one too (Vibe's own Mistral
+// provider). agy has none (it uses Google OAuth), so for agy the key is
+// dropped with a note (see newSession) rather than validated and carried
+// into the sandbox unused.
 func (c cliConfig) usesMistral() bool {
 	return c.harness == "opencode" || c.harness == "vibe"
 }
@@ -212,14 +220,14 @@ func newSession(cfg cliConfig, home, cwd string, stderr io.Writer) (cliConfig, h
 		if err != nil {
 			return cfg, nil, nil, err
 		}
-		if cfg.cloud {
+		if cfg.noLlama {
 			needsModelServer = false
 		}
 		if err := checkModelServerFlags(cfg, needsModelServer); err != nil {
 			return cfg, nil, nil, err
 		}
 		// Cloud keys are dropped when the harness has no provider for them,
-		// regardless of -cloud: agy uses Google OAuth and has no OpenRouter
+		// regardless of -no-llama: agy uses Google OAuth and has no OpenRouter
 		// or Mistral provider.
 		if !cfg.usesMistral() && cfg.mistralKey != "" {
 			fmt.Fprintf(stderr, "rnes: note: RNES_MISTRAL_API_KEY is ignored with -harness %s\n", cfg.harness)
@@ -247,7 +255,7 @@ func newSession(cfg cliConfig, home, cwd string, stderr io.Writer) (cliConfig, h
 
 // checkModelServerFlags rejects an explicit -host or -port when the session
 // doesn't run against a local llama-server (a cloud-native harness, or any
-// harness with -cloud).
+// harness with -no-llama).
 func checkModelServerFlags(c cliConfig, needsModelServer bool) error {
 	if needsModelServer {
 		return nil
@@ -263,8 +271,8 @@ func checkModelServerFlags(c cliConfig, needsModelServer bool) error {
 		return nil
 	}
 	reason := fmt.Sprintf("-harness %s (it doesn't use llama-server)", c.harness)
-	if c.cloud {
-		reason = "-cloud (no llama-server is started)"
+	if c.noLlama {
+		reason = "-no-llama (no llama-server is started)"
 	}
 	return fmt.Errorf("%s cannot be used with %s", strings.Join(given, " and "), reason)
 }
@@ -299,7 +307,7 @@ func harnessOptions(c cliConfig, attached []skills.Skill, policy []byte) harness
 		Skills:       attached,
 		Policy:       policy,
 		ModelSet:     c.modelSet,
-		Cloud:        c.cloud,
+		NoLlama:      c.noLlama,
 		Args:         c.args,
 		WebExpose:    !c.noWeb,
 		WebOpen:      c.web,
@@ -484,7 +492,7 @@ func resolvePolicy(c cliConfig, cwd string, stderr io.Writer) ([]byte, error) {
 	if len(hosts) == 0 {
 		scope := "model server only"
 		needs, err := harness.NeedsModelServerName(c.harness)
-		if c.cloud || (err == nil && !needs) {
+		if c.noLlama || (err == nil && !needs) {
 			scope = "harness endpoints only"
 		}
 		fmt.Fprintf(stderr, "rnes: sandbox policy (%s): none (%s)\n", harness.ProjectPolicyRel, scope)
@@ -633,7 +641,7 @@ func parseFlags() (cliConfig, error) {
 	flag.IntVar(&cfg.port, "port", 8080, "llama-server port (rejected for harnesses that don't use llama-server)")
 	flag.StringVar(&cfg.harness, "harness", "opencode", "coding agent harness to run (available: "+strings.Join(harness.Names(), ", ")+")")
 	flag.BoolVar(&cfg.sandbox, "sandbox", false, "run the harness in a Docker container that mounts the current directory")
-	flag.BoolVar(&cfg.cloud, "cloud", false, "skip the local llama-server entirely: the harness runs against its own cloud backend (OpenRouter, Mistral, Google); -host and -port are rejected")
+	flag.BoolVar(&cfg.noLlama, "no-llama", false, "skip the local llama-server entirely: the harness runs against its own cloud backend (OpenRouter, Mistral, Google); -host and -port are rejected")
 	flag.StringVar(&cfg.worktree, "worktree", "", "create (or reuse) the linked git worktree <repository>/.worktree/<name> and run the session there; works on the host and with -sandbox")
 	flag.StringVar(&cfg.image, "image", "", "bundled sandbox image to use (default "+images.Default+"; available: "+strings.Join(images.Names(), ", ")+"); requires -sandbox")
 	flag.BoolVar(&cfg.build, "build", false, "rebuild the sandbox image from scratch, without docker's layer cache, even if it exists (it is built when missing, never pulled); requires -sandbox")
@@ -778,7 +786,7 @@ func run() error {
 	}
 
 	// A harness backed by its own cloud/subscription service (agy), or any
-	// harness with -cloud, has no llama-server to start or point at one. A
+	// harness with -no-llama, has no llama-server to start or point at one. A
 	// sandbox harness that generates a session config still needs Configure
 	// called (with no model server URL) so the config file exists; host
 	// harnesses read the user's own config and need no Configure call.

@@ -399,31 +399,31 @@ func TestManagedBlockIsValidTOML(t *testing.T) {
 	}
 }
 
-func TestRenderCloudModeOmitsLlamaServerProvider(t *testing.T) {
+func TestRenderNoLlamaModeOmitsLlamaServerProvider(t *testing.T) {
 	out, err := Render("", nil)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	if err := checkTOML(out); err != nil {
-		t.Fatalf("cloud config is not valid TOML: %v\n%s", err, out)
+		t.Fatalf("no-llama config is not valid TOML: %v\n%s", err, out)
 	}
 	s := string(out)
 	if strings.Contains(s, ProviderName) {
-		t.Errorf("cloud config mentions %q:\n%s", ProviderName, s)
+		t.Errorf("no-llama config mentions %q:\n%s", ProviderName, s)
 	}
 	if strings.Contains(s, "[[providers]]") {
-		t.Errorf("cloud config has a provider block:\n%s", s)
+		t.Errorf("no-llama config has a provider block:\n%s", s)
 	}
 	if strings.Contains(s, "[[models]]") {
-		t.Errorf("cloud config has a model block:\n%s", s)
+		t.Errorf("no-llama config has a model block:\n%s", s)
 	}
 	if strings.Contains(s, "active_model") {
-		t.Errorf("cloud config sets active_model:\n%s", s)
+		t.Errorf("no-llama config sets active_model:\n%s", s)
 	}
 	// Telemetry and friends are still disabled.
 	for _, want := range []string{"enable_telemetry = false", "enable_update_checks = false", "enable_auto_update = false", "enable_connectors = false"} {
 		if !strings.Contains(s, want) {
-			t.Errorf("cloud config is missing %q:\n%s", want, s)
+			t.Errorf("no-llama config is missing %q:\n%s", want, s)
 		}
 	}
 }
